@@ -13,7 +13,9 @@ class CSVImporter {
       // Handle different line endings (Windows \r\n, Unix \n, Mac \r)
       final normalizedContent = csvContent.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
       final lines = normalizedContent.split('\n');
-      debugPrint('Total lines in CSV: ${lines.length}');
+      if (kDebugMode) {
+        print('Total lines in CSV: ${lines.length}');
+      }
 
       if (lines.isEmpty) {
         throw Exception('CSV file is empty');
@@ -21,27 +23,35 @@ class CSVImporter {
 
       // Skip header row
       final dataLines = lines.skip(1).where((line) => line.trim().isNotEmpty).toList();
-      debugPrint('Data lines to parse: ${dataLines.length}');
+      if (kDebugMode) {
+        print('Data lines to parse: ${dataLines.length}');
+      }
 
       final transactions = <txn_model.Transaction>[];
-      int lineNumber = 2; // Start at 2 (after header)
+      int lineNumber = 2;
 
       for (final line in dataLines) {
         try {
           final transaction = _parseCSVLine(line, lineNumber);
           transactions.add(transaction);
         } catch (e) {
-          debugPrint('Error parsing line $lineNumber: $e');
-          debugPrint('Line content: $line');
+          if (kDebugMode) {
+            print('Error parsing line $lineNumber: $e');
+            print('Line content: $line');
+          }
           throw Exception('Error parsing line $lineNumber: $e\n$line');
         }
         lineNumber++;
       }
 
-      debugPrint('Successfully parsed ${transactions.length} transactions');
+      if (kDebugMode) {
+        print('Successfully parsed ${transactions.length} transactions');
+      }
       return transactions;
     } catch (e) {
-      debugPrint('CSV parsing failed: $e');
+      if (kDebugMode) {
+        print('CSV parsing failed: $e');
+      }
       rethrow;
     }
   }
@@ -62,7 +72,6 @@ class CSVImporter {
     final plateNumber = parts[4].trim().isEmpty ? 'N/A' : parts[4].trim();
     final serviceStr = parts[5].trim();
     final priceStr = parts[6].trim();
-    // parts[7] is Status - currently unused
 
     // Parse date and time
     final transactionDateTime = _parseDateTime(dateStr, timeStr);
@@ -70,8 +79,8 @@ class CSVImporter {
     // Parse price
     final price = double.tryParse(priceStr) ?? 0.0;
 
-    if (price == 0.0) {
-      debugPrint('Warning: Line $lineNumber has zero price');
+    if (price == 0.0 && kDebugMode) {
+      print('Warning: Line $lineNumber has zero price');
     }
 
     // Parse services (can be comma-separated like "EC2, PROMO1")
@@ -89,7 +98,7 @@ class CSVImporter {
     final services = serviceCodes.map((code) {
       return txn_model.TransactionService(
         serviceCode: code,
-        serviceName: code, // Will be resolved from Firestore later
+        serviceName: code,
         vehicleType: _normalizeVehicleType(carType),
         price: serviceCodes.length > 1 ? price / serviceCodes.length : price,
         quantity: 1,
@@ -110,7 +119,7 @@ class CSVImporter {
       paymentMethod: 'cash',
       paymentStatus: 'paid',
       assignedTeam: team,
-      teamCommission: price * 0.35, // 35% commission
+      teamCommission: price * 0.35,
       transactionDate: DateTime(
         transactionDateTime.year,
         transactionDateTime.month,
@@ -173,16 +182,15 @@ class CSVImporter {
       int minute = 0;
 
       if (timeStr.trim().isNotEmpty) {
-        // Parse time (e.g., "7:45" or "1:20" or "10:09")
         final timeParts = timeStr.split(':');
         if (timeParts.length == 2) {
           hour = int.tryParse(timeParts[0]) ?? 12;
           minute = int.tryParse(timeParts[1]) ?? 0;
-        } else {
-          debugPrint('Warning: Invalid time format "$timeStr", using 12:00');
+        } else if (kDebugMode) {
+          print('Warning: Invalid time format "$timeStr", using 12:00');
         }
-      } else {
-        debugPrint('Warning: Empty time field on line, using 12:00');
+      } else if (kDebugMode) {
+        print('Warning: Empty time field on line, using 12:00');
       }
 
       return DateTime(year, month, day, hour, minute);
@@ -209,7 +217,6 @@ class CSVImporter {
       return 'Tricycle';
     }
 
-    // Default: return original with proper casing
     return carType.trim();
   }
 
@@ -245,8 +252,9 @@ class CSVImporter {
         }
       }
     } catch (e) {
-      // If service resolution fails, continue with service codes as names
-      debugPrint('Warning: Could not resolve service names: $e');
+      if (kDebugMode) {
+        print('Warning: Could not resolve service names: $e');
+      }
     }
   }
 
@@ -256,7 +264,9 @@ class CSVImporter {
     WriteBatch batch = _firestore.batch();
     int batchCount = 0;
 
-    debugPrint('Starting import of ${transactions.length} transactions...');
+    if (kDebugMode) {
+      print('Starting import of ${transactions.length} transactions...');
+    }
 
     for (final transaction in transactions) {
       final docRef = _firestore.collection('Transactions').doc();
@@ -266,20 +276,26 @@ class CSVImporter {
 
       // Firestore batch limit is 500 operations
       if (batchCount >= 500) {
-        debugPrint('Committing batch of $batchCount transactions...');
+        if (kDebugMode) {
+          print('Committing batch of $batchCount transactions...');
+        }
         await batch.commit();
-        batch = _firestore.batch(); // Create new batch
+        batch = _firestore.batch();
         batchCount = 0;
       }
     }
 
     // Commit remaining batch
     if (batchCount > 0) {
-      debugPrint('Committing final batch of $batchCount transactions...');
+      if (kDebugMode) {
+        print('Committing final batch of $batchCount transactions...');
+      }
       await batch.commit();
     }
 
-    debugPrint('Import complete: $importedCount transactions imported');
+    if (kDebugMode) {
+      print('Import complete: $importedCount transactions imported');
+    }
     return importedCount;
   }
 
@@ -290,13 +306,17 @@ class CSVImporter {
       final normalizedContent = csvContent.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
       final lines = normalizedContent.split('\n');
       if (lines.isEmpty) {
-        debugPrint('CSV validation failed: No lines found');
+        if (kDebugMode) {
+          print('CSV validation failed: No lines found');
+        }
         return false;
       }
 
       // Check header
       final header = lines[0].toLowerCase().trim();
-      debugPrint('CSV Header: $header');
+      if (kDebugMode) {
+        print('CSV Header: $header');
+      }
 
       final hasDate = header.contains('date');
       final hasTime = header.contains('time');
@@ -304,11 +324,15 @@ class CSVImporter {
       final hasService = header.contains('service');
       final hasPrice = header.contains('price');
 
-      debugPrint('Validation: date=$hasDate, time=$hasTime, team=$hasTeam, service=$hasService, price=$hasPrice');
+      if (kDebugMode) {
+        print('Validation: date=$hasDate, time=$hasTime, team=$hasTeam, service=$hasService, price=$hasPrice');
+      }
 
       return hasDate && hasTime && hasTeam && hasService && hasPrice;
     } catch (e) {
-      debugPrint('CSV validation error: $e');
+      if (kDebugMode) {
+        print('CSV validation error: $e');
+      }
       return false;
     }
   }
